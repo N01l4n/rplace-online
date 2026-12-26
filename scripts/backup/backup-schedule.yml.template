@@ -1,0 +1,63 @@
+# Workflow GitHub Actions (dépôt PRIVÉ N01l4n/rplace-backups)
+# Utilise GitHub Actions OIDC + Google Cloud Workload Identity Federation (ZERO clé JSON permanente, ZERO mot de passe Owner !)
+name: Encrypted Backup (Every 6h)
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  encrypted-backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout private backup repo
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud via OIDC (WIF, zero permanent key)
+        id: gcp_auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: >-
+            https://www.googleapis.com/auth/identitytoolkit,
+            https://www.googleapis.com/auth/firebase.database,
+            https://www.googleapis.com/auth/userinfo.email
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run encrypted AES-256-GCM backup (RTDB + Full Firebase Auth)
+        env:
+          FB_DB_URL: ${{ secrets.FB_DB_URL }}
+          FB_PROJECT_ID: rplace-online
+          FB_API_KEY: ${{ secrets.FB_API_KEY }}
+          FB_BACKUP_EMAIL: ${{ secrets.FB_BACKUP_EMAIL }}
+          FB_BACKUP_PASSWORD: ${{ secrets.FB_BACKUP_PASSWORD }}
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          BACKUP_DIR: ./backups
+          RETENTION_DAYS: '30'
+        run: node ./scripts/backup/run_backup.mjs
+
+      - name: Verify backup freshness (staleness check)
+        env:
+          BACKUP_DIR: ./backups
+          MAX_AGE_HOURS: '7'
+        run: node ./scripts/backup/check_staleness.mjs
+
+      - name: Commit encrypted snapshot to private repo
+        run: |
+          git config user.name "rplace-backup-bot"
+          git config user.email "backup-bot@users.noreply.github.com"
+          git add backups/
+          git diff --cached --quiet || git commit -m "backup: encrypted snapshot $(date -u +'%Y-%m-%dT%H:%MZ')"
+          git push
