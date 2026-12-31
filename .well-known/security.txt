@@ -1,0 +1,5 @@
+Contact: https://github.com/N01l4n/rplace-online/security/advisories/new
+Expires: 2027-12-31T23:59:59.000Z
+Preferred-Languages: fr, en
+Canonical: https://n01l4n.github.io/rplace-online/.well-known/security.txt
+Policy: https://github.com/N01l4n/rplace-online/blob/main/SECURITY.md
